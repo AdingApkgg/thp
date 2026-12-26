@@ -42,6 +42,7 @@ import {PauseMenu,pauseAsset} from '../../shared/th06nc/pause-menu.mjs';
 import {NativeFade} from '../../shared/th06nc/fade.mjs';
 import {bindHudPopup,advanceHudNotifications} from '../../shared/th06nc/hud-notifications.mjs';
 import {initializeSpellNameHud,publishSpellName,advanceSpellName,finishSpellName} from '../../shared/th06nc/hud-spell-name.mjs';
+import {initializeHudMarkers,advanceHudMarkers} from '../../shared/th06nc/hud-markers.mjs';
 import {initializeEnemyLifeHud,advanceHudFront} from '../../shared/th06nc/hud-enemy-life.mjs';
 import {initializeHudPower} from '../../shared/th06nc/hud-power.mjs';
 import {advanceScore} from '../../shared/th06nc/score-update.mjs';
@@ -54,7 +55,7 @@ import {GameAssets} from './game-assets.mjs';
 import {GameRenderer} from './game-renderer.mjs';
 import {GameAudio} from './game-audio.mjs';
 import {queueSound} from '../../shared/th06nc/sound-queue.mjs';
-import {createMusicState} from '../../shared/th06nc/music-state.mjs';
+import {createMusicState,stopMessageMusic} from '../../shared/th06nc/music-state.mjs';
 import {advanceMusicFade} from '../../shared/th06nc/music-update.mjs';
 import {TitleScene} from '../../shared/th06nc/title-scene.mjs';
 import {titleResources} from '../../shared/th06nc/title-layout.mjs';
@@ -67,7 +68,7 @@ import {PlayerState} from '../../shared/th06nc/player-state.mjs';
 import {NativeRng} from '../../shared/th06nc/rng.mjs';
 import {readEcl} from '../../shared/th06nc/ecl.mjs';
 import {readStd} from '../../shared/th06nc/std.mjs';
-import {readStageMusic} from '../../shared/th06nc/stage-music.mjs';
+import {stageHudAssets,initializeStageHud,advanceStageHud} from '../../shared/th06nc/hud-stage.mjs';
 import {readMessage} from '../../shared/th06nc/message.mjs';
 import {readSpellPracticeTable} from '../../shared/th06nc/spell-practice-table.mjs';
 import {spellMenuAsset} from '../../shared/th06nc/spell-practice-layout.mjs';
@@ -164,10 +165,10 @@ async function openMusicRoom(){
  const records=readMusicRoomTable(await assets.load('./artifacts/scripts/th06MD.dat/musiccmt.txt')).records;await audio.prepareMusic(records.map(row=>configuredMusic(row.file)),path=>assets.load(path));stage=null;environment={musicState,gameState:9,replayPlayback:false};painter.clearTargets();const unlockedMask=new DataView(saves.stats.music.buffer,saves.stats.music.byteOffset,16).getUint32(12,true);
  musicRoom=new MusicRoomScene(bank,{records,unlockedMask,localization:assets.localization,publishText:paintMenuText,playMusic:file=>playMusic(file,musicState,{ownerState:9}),fade:title.fade,environment});for(const request of musicRoom.achievementRequests){if(request.kind==='award')achievementServices.awardAchievement(request.key);else if(request.kind==='commit')achievementServices.commitAchievements();}phase='music-room';panel.hidden=true;hud.hidden=true;render();
 }
-async function openStage(index){
- phase='loading';show('读取关卡','正在读取游戏资源…');const bank=new AnmBank(),plan=stageAssetPlan(index),refs=[pauseAsset,hudFrameAsset,hudFrontAsset,...plan.enemyAnimations,...commonProjectileAssetPlan(),stageEffectAssetPlan(index),stdAssetPlan(index),playerAssetPlan(profile.character),...messageAssetPlan(index,profile.character),...messageProgressAssetPlan(index),...asciiFontAssets],dynamic=index===6?[{archive:'th06ST.dat',file:'eff06.anm',slot:11,base:0x2d3}]:index===7?[{archive:'th06ST.dat',file:'eff07.anm',slot:11,base:0x2d3},{archive:'th06ST.dat',file:'face12c.anm',slot:18,base:0x4c6}]:[];
+async function openStage(index,previous=0){
+ phase='loading';if(previous)panel.hidden=true;else show('读取关卡','正在读取游戏资源…');const bank=new AnmBank(),plan=stageAssetPlan(index),refs=[pauseAsset,hudFrameAsset,hudFrontAsset,...plan.enemyAnimations,...commonProjectileAssetPlan(),stageEffectAssetPlan(index),stdAssetPlan(index),playerAssetPlan(profile.character),...messageAssetPlan(index,profile.character),...stageHudAssets(index,previous),...messageProgressAssetPlan(index),...asciiFontAssets],dynamic=index===6?[{archive:'th06ST.dat',file:'eff06.anm',slot:11,base:0x2d3}]:index===7?[{archive:'th06ST.dat',file:'eff07.anm',slot:11,base:0x2d3},{archive:'th06ST.dat',file:'face12c.anm',slot:18,base:0x4c6}]:[];
  await Promise.all([...refs,...dynamic].map(ref=>assets.animation(ref)));for(const ref of refs)assets.bind(bank,ref);const [ecl,std,msg]=await Promise.all([assets.load(`./artifacts/scripts/th06ST.dat/ecldata${index}.ecl`),assets.load(`./artifacts/scripts/th06ST.dat/stage${index}.std`),assets.load(`./artifacts/scripts/th06ST.dat/msg${index}.dat`)]);
- const musicTracks=readStageMusic(std);await audio.prepareMusic(musicTracks.map(track=>configuredMusic(track.file)),path=>assets.load(path));
+ const stdProgram=readStd(std),{musicTracks}=stdProgram;await audio.prepareMusic(musicTracks.map(track=>configuredMusic(track.file)),path=>assets.load(path));
  Object.assign(environment,{stageIndex:index,stageGraze:0,pointStageCount:0,messageField36b0:-1,messageField3b50:0,messageTaskSuspended:false,gameOverRequested:false,suppressSpawn:false,spellCounter:0,spellActive:false,spellFinished:false,enemyDeathCount:0,itemDropIndex:0,aimTarget:[0,-1000,0]});delete environment.gameState;
  initializeStageRng(environment);
  if(environment.practice)environment.playerPower=practiceStartingPower(index,environment.playerPower);
@@ -175,11 +176,14 @@ async function openStage(index){
  if(recorder){if(recorder.header)recorder.finish();if(recorder.initializeStage(environment)!==0)throw Error('TH06nc replay: stage recording initialization failed');recordingPrevious=0;}
  if(playback)environment.rank=initialGameplayRank(environment.difficulty);
  if(playback&&playback.initializeStage(environment)!==0)throw Error('TH06nc replay: selected stage is not recorded');
- painter.clearTargets();const previousSpells=stage?.environment===environment?stage.enemies.spellState:null,player=new PlayerState({anmBank:bank,environment}),message=new MessageState(readMessage(msg),{anmBank:bank,environment,storage:new Uint8Array(0x4228)});initializeBombNameHud(message);initializeHudBackground(message);initializeHudFront(message);initializeHudDifficulty(message,environment.difficulty);initializeHudModeLabel(message,environment.lifeProtection);initializeHudPower(message);initializeEnemyLifeHud(message);initializeSpellNameHud(message);stage=new StageWorld(readEcl(ecl),{...achievementServices,anmBank:bank,environment,player,spellPracticeTable:spellTable,stdProgram:readStd(std),messageProgram:message.program,messageState:message,advanceHud:()=>{advanceHudBackground(message);advanceHudFront(message,stage.enemies.bossState);advanceBombName(message);advanceSpellName(message);advanceHudNotifications(message);},publishSpellIntro:request=>publishSpellName(message,request,{localization:assets.localization,publishText:request=>publishAnmText(message.vm(request.offset),{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})}),publishBombName:request=>publishBombName(message,request,{soundSlots:stage.enemies.services.soundSlots,localization:assets.localization,publishText:request=>publishAnmText(message.vm(request.offset),{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})}),finishBombName:()=>finishBombName(message),musicTracks,playMusic:request=>playMusic(request.file,musicState),stopMusic:()=>audio.stopMusic(),releaseMusic:()=>{},localization:assets.localization,sin:Math.sin,cos:Math.cos,atan2:Math.atan2,playerBounds:gameplayPlayerBounds,loadMessageAnm:ref=>assets.bind(bank,ref),publishMessageText:request=>publishAnmText(stage.message.vm(request.offset),{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})});
+ painter.clearTargets();const previousSpells=stage?.environment===environment?stage.enemies.spellState:null,player=new PlayerState({anmBank:bank,environment}),message=new MessageState(readMessage(msg),{anmBank:bank,environment,storage:new Uint8Array(0x4228)});initializeBombNameHud(message);initializeHudBackground(message);initializeHudFront(message);initializeHudDifficulty(message,environment.difficulty);initializeHudModeLabel(message,environment.lifeProtection);initializeHudPower(message);initializeEnemyLifeHud(message);initializeHudMarkers(message);initializeSpellNameHud(message);
+ const music=musicTracks[environment.spellPractice&&!spellTable.find(r=>r.id===environment.spellPracticeIndex)?.midboss?1:0];
+ initializeStageHud(message,{previous,stageName:stdProgram.stageName,music,localization:assets.localization,publishText:paintMenuText});
+ stage=new StageWorld(readEcl(ecl),{...achievementServices,anmBank:bank,environment,player,spellPracticeTable:spellTable,stdProgram,messageProgram:message.program,messageState:message,advanceHud:()=>{advanceHudBackground(message);advanceStageHud(message);advanceHudFront(message,stage.enemies.bossState);advanceBombName(message);advanceSpellName(message);advanceHudNotifications(message);advanceHudMarkers(message,player,stage.enemies);},publishSpellIntro:request=>publishSpellName(message,request,{localization:assets.localization,publishText:request=>publishAnmText(message.vm(request.offset),{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})}),publishBombName:request=>publishBombName(message,request,{soundSlots:stage.enemies.services.soundSlots,localization:assets.localization,publishText:request=>publishAnmText(message.vm(request.offset),{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})}),finishBombName:()=>finishBombName(message),musicTracks,playMusic:request=>playMusic(request.file,musicState),stopMusic:()=>audio.stopMusic(),releaseMusic:()=>{},localization:assets.localization,sin:Math.sin,cos:Math.cos,atan2:Math.atan2,playerBounds:gameplayPlayerBounds,loadMessageAnm:ref=>assets.bind(bank,ref),publishMessageText:request=>publishAnmText(stage.message.vm(request.offset),{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})});
  bindHudPopup(message,stage.enemies.bossState,'bonusPopup',0x6c0);bindHudPopup(message,environment,'powerPopup',0x6dc);bindHudPopup(message,stage.enemies.spellState,'bonusPopup',0x6f8);
  Object.defineProperty(stage.enemies.spellState,'hudCancelPending',{enumerable:true,configurable:true,get:()=>message.v.getUint16(0x8c2,true),set:value=>message.v.setUint16(0x8c2,value,true)});
  stage.enemies.spellState.records=saves.stats.spellRecords;if(encounteredAllSpells(saves.stats.spellRecords))awardAndCommit('Achievement23');if(previousSpells){stage.enemies.spellState.captures=previousSpells.captures;stage.enemies.spellState.extraCaptures=previousSpells.extraCaptures;}
- if(playback)initializeReplayIndicator(playback,{anmBank:bank,localization:assets.localization,publishText:(vm,r)=>publishAnmText(vm,{...r,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})});result=null;gameOver=null;pause=null;playMusic(musicTracks[environment.spellPractice&&!spellTable.find(r=>r.id===environment.spellPracticeIndex)?.midboss?1:0].file,musicState);renderer.bindStage(stage);frame=0;phase='game';panel.hidden=true;hud.hidden=true;render();
+ if(playback)initializeReplayIndicator(playback,{anmBank:bank,localization:assets.localization,publishText:(vm,r)=>publishAnmText(vm,{...r,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})});result=null;gameOver=null;pause=null;playMusic(music.file,musicState);renderer.bindStage(stage);frame=0;phase='game';panel.hidden=true;hud.hidden=true;render();
 }
 async function openResult(event,entryFade=null){
  phase='loading';show('读取成绩','正在读取游戏资源…');const bank=new AnmBank(),refs=[...resultAssets,resultTextAsset,...asciiFontAssets];await Promise.all(refs.map(ref=>assets.animation(ref)));for(const ref of refs)assets.bind(bank,ref);
@@ -203,7 +207,11 @@ function startGame(selection,decoded=null){
  spellResult=null;spellReplayBank=null;spellRunFade=new NativeFade();const settings=gameplayStartSettings({mode:selection.mode,practice:selection.practice,difficulty:selection.difficulty,lives:saves.configBytes[16],bombs:saves.configBytes[17]});if(selection.spellPractice)Object.assign(settings,{spellPractice:true,spellPracticeIndex:selection.spellPracticeIndex,lifeProtection:false,practice:0,scoreExtendsDisabled:true});playbackDecoded=decoded;playback=decoded?new ReplayPlayback(decoded):null;recorder=decoded?null:new ReplayRecorder();environment={...settings,...selection.spellLaunch,musicState,difficulty:selection.difficulty,character:selection.character,shot:selection.shot,configuredMode:selection.mode,rng:sessionRng,atan2:Math.atan2,score:0n,displayScore:0n,scoreDisplayStep:0n,highScore:selection.practice?new DataView(saves.stats.bytes.buffer).getBigUint64((((selection.character*2+selection.shot)*6+selection.stage-1)*4+selection.difficulty)*24+12,true):saves.score.highScore(Number(settings.lifeProtection),selection.difficulty,selection.character*2+selection.shot),lives:settings.defaultLives,bombs:settings.defaultBombs,continuesUsed:0,deathCount:0,powerItemChain:1,replay:Boolean(decoded),replayPlayback:Boolean(decoded),rank:initialGameplayRank(selection.difficulty),totalGraze:0,inputFlags:0};bindGameClearFlag(environment);pending=openStage(selection.stage).catch(fail);
 }
 function enterPause(){
- if(phase!=='game')return;if(!pause)pause=new PauseMenu(stage.enemies.pool.anmBank,{environment,fade:new NativeFade(),soundSlots:stage.enemies.services.soundSlots,localization:assets.localization,publishText:(vm,request)=>publishAnmText(vm,{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})});pause.active=true;pausePrevious=lastPhysicalMask;phase='paused';panel.hidden=true;
+ if(phase!=='game')return;if(!pause)pause=new PauseMenu(stage.enemies.pool.anmBank,{environment,fade:new NativeFade(),soundSlots:stage.enemies.services.soundSlots,localization:assets.localization,publishText:(vm,request)=>publishAnmText(vm,{...request,language:'zh-CN',fonts:painter.atlases,paint:plan=>painter.paint(plan)})});
+ audio.pauseMusic(musicState);pause.musicHandle=musicState.handle;pause.musicPaused=Boolean(audio.music?.paused);
+ // Esc enters the menu without immediately dismissing it. Let a simultaneous R
+ // reach the restart command even if the two keys arrive in one sampling frame.
+ pause.active=true;pausePrevious=lastPhysicalMask&~0x4000;phase='paused';panel.hidden=true;
 }
 function enterGameOver(){
  if(!gameOver)gameOver=new GameOverMenu(stage.enemies.pool.anmBank,{environment,fade:new NativeFade(),soundSlots:stage.enemies.services.soundSlots});gameOver.active=true;gameOverPrevious=lastPhysicalMask;phase='game-over';panel.hidden=true;
@@ -215,7 +223,7 @@ function tick(mask=sample()){
 }
 function tickOnce(mask){
  audio.volume=saves.configBytes[19];
- advanceMusicFade(musicState,{volume:saves.configBytes[18],setVolume:request=>audio.musicVolume(request.value),muteMusic:()=>{if(audio.music)audio.music.gain.gain.value=0;},stopMusic:()=>audio.stopMusic(),releaseMusic:()=>{}});
+ if(phase!=='paused')advanceMusicFade(musicState,{volume:saves.configBytes[18],setVolume:request=>audio.musicVolume(request.value),muteMusic:()=>{if(audio.music)audio.music.gain.gain.value=0;},stopMusic:()=>audio.stopMusic(),releaseMusic:()=>{}});
  if(phase==='credits'){if(creditsScene.tick(mask)===0)returnToTitle();audio.consume(creditsScene?.sounds??[-1,-1,-1]);return;}
  if(phase==='score-menu'){let keyboardMask=0;scoreSecretCodes.forEach((key,i)=>{if(held.has(key))keyboardMask|=1<<i;});const event=scoreScene.tick(mask,{keyboardMask,controllerMask:physicalInputState.secretMask});audio.consume(scoreScene.sounds);if(event?.kind==='returnTitle'){if(scoreScene.state.v.getUint8(0x9e99))commitResultScores();else returnToTitle();}return;}
  if(phase==='music-room'){musicRoom.fade.tick();if(musicRoom.tick(mask)===0)returnToTitle();return;}
@@ -232,7 +240,8 @@ function tickOnce(mask){
  if(phase==='replay-selection'){if(spellResult){spellResult.tick({held:mask,previous:spellResultPrevious});spellResultPrevious=mask;audio.consume(spellResult.sounds);}const event=result.tickReplay(mask);if(event?.kind==='closeResult'&&spellResult){result=null;phase='spell-result';spellResultPrevious=mask;return;}audio.consume(result.sounds);if(event?.kind==='returnTitle')commitResultScores();else if(pendingReplaySave){awaitReplaySave();}else if(event){phase='replay-list';show(event.kind==='replayRecordingUnavailable'?'当前无可用录制数据':'录像列表尚未接入','本次录制已结束或不可用，请开始新游戏后再保存录像。','返回标题',commitResultScores);}return;}
  if(phase==='paused'){
   pause.fade.tick();const event=pause.tick({held:mask,previous:pausePrevious});pausePrevious=mask;audio.consume(stage.enemies.services.soundSlots);
-  if(event?.kind==='restart'){pause=null;if(environment.spellPractice&&!playback)commitSpellScores('retry');else startGame(profile,playbackDecoded);}else if(event?.kind==='returnTitle'){if(playback&&event.command===4)returnToReplaySelection();else if(playback&&event.command===3)startGame(profile,playbackDecoded);else if(environment.spellPractice&&!playback)commitSpellScores(event.command===5?'select':'title');else returnToTitle();}else if(!pause.active){phase='game';}
+  if(event?.kind==='restart'||event?.kind==='returnTitle')stopMessageMusic(musicState,{stopMusic:()=>audio.stopMusic(),releaseMusic:()=>{}});
+  if(event?.kind==='restart'){pause=null;if(environment.spellPractice&&!playback)commitSpellScores('retry');else startGame(profile,playbackDecoded);}else if(event?.kind==='returnTitle'){if(playback&&event.command===4)returnToReplaySelection();else if(playback&&event.command===3)startGame(profile,playbackDecoded);else if(environment.spellPractice&&!playback)commitSpellScores(event.command===5?'select':'title');else returnToTitle();}else if(!pause.active){audio.resumeMusic(musicState);phase='game';}
   return;
  }
 
@@ -244,7 +253,7 @@ function tickOnce(mask){
  const spellEvent=environment.spellPractice?advanceSpellPracticeRun(environment,{records:saves.stats.spellRecords,boss:stage.enemies.bossSlots[0],bossState:stage.enemies.bossState,fade:spellRunFade}):null;
  if(environment.gameOverRequested){enterGameOver();return;}
  if(spellEvent){pending=openSpellResult(spellEvent).catch(fail);return;}
- if(environment.gameState!==undefined){endingRequest=environment.gameState;if(playback&&[7,8].includes(endingRequest))returnToReplaySelection();else if(endingRequest===3&&environment.stageIndex<6){const next=advanceClearedProgress(saves.stats.cleared,environment);pending=openStage(next).catch(fail);}else if(endingRequest===7){requestGameplayResult();}else if(endingRequest===10){pending=openEnding().catch(fail);}else{phase='unsupported';show('本轮流程结束','后续结尾画面仍在移植中。','返回标题',returnToTitle);}}
+ if(environment.gameState!==undefined){endingRequest=environment.gameState;if(playback&&[7,8].includes(endingRequest))returnToReplaySelection();else if(endingRequest===3&&environment.stageIndex<6){const next=advanceClearedProgress(saves.stats.cleared,environment);pending=openStage(next,environment.stageIndex).catch(fail);}else if(endingRequest===7){requestGameplayResult();}else if(endingRequest===10){pending=openEnding().catch(fail);}else{phase='unsupported';show('本轮流程结束','后续结尾画面仍在移植中。','返回标题',returnToTitle);}}
 }
 function render(){
  if(manual&&recorder&&stage&&['game','game-result-transition','paused','game-over'].includes(phase)){recordingDrawFrames.push(frame);recordingDrawSchedule.push({stage:environment.stageIndex,frame});}

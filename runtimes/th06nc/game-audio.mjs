@@ -34,13 +34,41 @@ export class GameAudio {
   for(const file of keys)await this.prepareMusicTrack(file,load);
   for(const file of this.musicBuffers.keys())if(!keys.has(file)&&file!==this.music?.file&&!/^data\/bgm2?\/th06_01\.opus$/.test(file))this.musicBuffers.delete(file);
  }
+ startMusicSource(music,offset){
+  const source=this.context.createBufferSource();
+  source.buffer=music.buffer;source.loop=true;
+  source.loopStart=music.metadata.loopStart/48000;
+  source.loopEnd=Math.min(music.metadata.loopEnd/48000,music.buffer.duration);
+  source.connect(music.gain);
+  const startedAt=this.context.currentTime;
+  source.start(startedAt,offset);
+  Object.assign(music,{source,startedAt,offset,paused:false});
+ }
  playMusic(file,state){
-  if(this.music?.file===file)return state.handle;
+  if(this.music?.file===file&&!this.music.paused)return state.handle;
   const prepared=this.musicBuffers.get(file);if(!prepared)throw Error('TH06nc audio: music not prepared '+file);
-  this.stopMusic();const source=this.context.createBufferSource(),gain=this.context.createGain();source.buffer=prepared.buffer;source.loop=true;source.loopStart=prepared.metadata.loopStart/48000;source.loopEnd=Math.min(prepared.metadata.loopEnd/48000,prepared.buffer.duration);source.connect(gain);gain.connect(this.context.destination);source.start();const handle=++this.musicSerial;this.music={file,source,gain,handle,metadata:prepared.metadata};Object.assign(state,{handle,playing:true,fading:false,pendingValue:0});return handle;
+  this.stopMusic();const gain=this.context.createGain();gain.connect(this.context.destination);
+  const handle=++this.musicSerial;this.music={file,gain,handle,...prepared};
+  this.startMusicSource(this.music,0);
+  Object.assign(state,{handle,playing:true,fading:false,pendingValue:0});return handle;
+ }
+ pauseMusic(state){
+  const music=this.music;
+  if(!music||music.paused)return;
+  // Buffer sources are single-use. Keep the sample position, including the
+  // non-looping intro, and leave the context available for menu sounds.
+  const {source,startedAt,offset}=music,{loopStart,loopEnd}=source;
+  const position=offset+Math.max(0,this.context.currentTime-startedAt);
+  music.offset=position>=loopEnd&&loopEnd>loopStart?loopStart+(position-loopStart)%(loopEnd-loopStart):position;
+  source.stop();source.disconnect();music.paused=true;state.playing=false;
+ }
+ resumeMusic(state){
+  const music=this.music;
+  if(!music?.paused||music.handle!==state.handle)return;
+  this.startMusicSource(music,music.offset);state.playing=true;
  }
  musicVolume(value){if(this.music)this.music.gain.gain.value=10**(Math.max(-10000,Math.min(0,value-10000))/2000);}
- stopMusic(){if(this.music){this.music.source.stop();this.music.source.disconnect();this.music.gain.disconnect();this.music=null;}}
+ stopMusic(){if(this.music){if(!this.music.paused){this.music.source.stop();this.music.source.disconnect();}this.music.gain.disconnect();this.music=null;}}
  consume(slots){return consumeSoundQueue(slots,{volume:this.volume,setVolume:({handle,value})=>this.volumes.set(handle,value),playSound:({handle})=>this.play(handle)});}
  play(id){
   const definition=soundDefinitions[id],buffer=this.buffers.get(definition?.file);if(!buffer)throw Error('TH06nc audio: sound not prepared '+id);
@@ -50,5 +78,5 @@ export class GameAudio {
   const voice={source,gain};this.voices.set(id,voice);source.onended=()=>{if(this.voices.get(id)===voice)this.voices.delete(id);source.disconnect();gain.disconnect();};source.start();this.started++;this.lastSound=id;
  }
  stopSounds(){for(const voice of this.voices.values())voice.source.stop();this.voices.clear();}
- report(){return {state:this.context.state,decoded:this.buffers.size,started:this.started,restarted:this.restarted,voices:this.voices.size,lastSound:this.lastSound,music:this.music?{file:this.music.file,handle:this.music.handle,loopStart:this.music.source.loopStart,loopEnd:this.music.source.loopEnd,gain:this.music.gain.gain.value}:null,musicDecoded:this.musicBuffers.size,mixerEquivalent:false};}
+ report(){return {state:this.context.state,decoded:this.buffers.size,started:this.started,restarted:this.restarted,voices:this.voices.size,lastSound:this.lastSound,music:this.music?{file:this.music.file,handle:this.music.handle,paused:this.music.paused,offset:this.music.offset,loopStart:this.music.source.loopStart,loopEnd:this.music.source.loopEnd,gain:this.music.gain.gain.value}:null,musicDecoded:this.musicBuffers.size,mixerEquivalent:false};}
 }

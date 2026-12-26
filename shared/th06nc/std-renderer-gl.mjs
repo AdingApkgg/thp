@@ -1,14 +1,16 @@
 import {anmWorldQuad} from './anm-world-quad.mjs';
-import {textureUvScale} from './texture-gl.mjs';
+import {textureUvScale,tiledTextureGlsl} from './texture-gl.mjs';
 // Perspective backend for original world ANM geometry. Fog interpolation and
 // GPU sampling are not yet pixel-compared against the native renderer.
 export class StdRendererGl {
  constructor(gl){
   this.gl=gl;const shader=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};this.program=gl.createProgram();
   gl.attachShader(this.program,shader(gl.VERTEX_SHADER,`#version 300 es
-  layout(location=0)in vec3 position;layout(location=1)in vec2 texcoord;uniform mat4 view;uniform mat4 projection;uniform vec2 uvScale;out vec2 uv;out float eyeDepth;void main(){vec4 eye=view*vec4(position,1.);vec4 clip=projection*eye;gl_Position=vec4(clip.xy,2.*clip.z-clip.w,clip.w);uv=texcoord*uvScale;eyeDepth=eye.z;}`));
+  layout(location=0)in vec3 position;layout(location=1)in vec2 texcoord;uniform mat4 view;uniform mat4 projection;out vec2 uv;out float eyeDepth;void main(){vec4 eye=view*vec4(position,1.);vec4 clip=projection*eye;gl_Position=vec4(clip.xy,2.*clip.z-clip.w,clip.w);uv=texcoord;eyeDepth=eye.z;}`));
   gl.attachShader(this.program,shader(gl.FRAGMENT_SHADER,`#version 300 es
-  precision highp float;in vec2 uv;in float eyeDepth;uniform sampler2D atlas;uniform vec4 tint;uniform vec3 fogColor;uniform vec2 fogRange;out vec4 color;void main(){color=texture(atlas,uv)*tint;if(color.a==0.)discard;float fog=clamp((fogRange.y-eyeDepth)/(fogRange.y-fogRange.x),0.,1.);color.rgb=mix(fogColor,color.rgb,fog);}`));
+  precision highp float;in vec2 uv;in float eyeDepth;uniform sampler2D atlas;uniform vec2 uvScale;uniform vec4 tint;uniform vec3 fogColor;uniform vec2 fogRange;out vec4 color;
+  ${tiledTextureGlsl}
+  void main(){color=sampleTiled(atlas,uv,uvScale)*tint;if(color.a==0.)discard;float fog=clamp((fogRange.y-eyeDepth)/(fogRange.y-fogRange.x),0.,1.);color.rgb=mix(fogColor,color.rgb,fog);}`));
   gl.linkProgram(this.program);if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(this.program));this.uniform=Object.fromEntries(['view','projection','uvScale','tint','fogColor','fogRange'].map(n=>[n,gl.getUniformLocation(this.program,n)]));this.vao=gl.createVertexArray();this.buffer=gl.createBuffer();gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.FLOAT,false,20,12);
  }
  draw(vm,texture,{view,projection,fogColor=[0,0,0],fogRange=[200,500]}={}){

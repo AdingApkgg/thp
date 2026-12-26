@@ -8,6 +8,7 @@ import {hudFrameAsset} from '../shared/th06nc/hud-background.mjs';
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {openPkgl} from '../shared/th06nc/pkgl.mjs';
+import {stageHudAssets} from '../shared/th06nc/hud-stage.mjs';
 import {readAnm} from '../shared/th06nc/anm.mjs';
 import {stageAssetPlan} from '../shared/th06nc/stage-layout.mjs';
 import {commonProjectileAssetPlan,stageEffectAssetPlan} from '../shared/th06nc/common-layout.mjs';
@@ -20,7 +21,7 @@ const sha=b=>createHash('sha256').update(b).digest('hex'),target=JSON.parse(read
 refs.push(...asciiFontAssets,...musicRoomAssets,...controllerIconAssets);
 refs.push(...[...titleReplayResources,{file:'select00d.anm'}].map(ref=>({...ref,archive:'th06TL.dat'})));
 if(sha(readFileSync(target.executable))!==target.sha256)throw Error('TH06nc executable changed');
-for(let stage=1;stage<=7;stage++){refs.push(...stageAssetPlan(stage).enemyAnimations,stageEffectAssetPlan(stage),stdAssetPlan(stage),...messageProgressAssetPlan(stage));for(const character of [0,1])refs.push(...messageAssetPlan(stage,character));}
+for(let stage=1;stage<=7;stage++){refs.push(...stageAssetPlan(stage).enemyAnimations,stageEffectAssetPlan(stage),stdAssetPlan(stage),...stageHudAssets(stage),...messageProgressAssetPlan(stage));for(const character of [0,1])refs.push(...messageAssetPlan(stage,character));}
 refs.push(...['eff06.anm','eff07.anm','face12c.anm'].map(file=>({archive:'th06ST.dat',file})));
 for(const ref of refs){const resource=readAnm(readFileSync(`runtimes/th06nc/artifacts/scripts/${ref.archive}/${ref.file}`));if(resource.textureName==='@')continue;const file=resource.textureName.split('/').at(-1).replace(/\.png$/,'.dds'),expected=evidence.files.find(entry=>entry.archive===ref.archive&&entry.name===file);if(!expected)throw Error('Texture lacks native evidence: '+ref.archive+'/'+file);const previous=requests.get(file);if(previous&&previous.expected.sha256!==expected.sha256)throw Error('Texture basename collision: '+file);requests.set(file,{archive:ref.archive,file,expected});}
 mkdirSync('runtimes/th06nc/artifacts/textures',{recursive:true});

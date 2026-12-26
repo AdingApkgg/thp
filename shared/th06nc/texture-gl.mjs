@@ -2,6 +2,21 @@
 // BC7 needs BPTC; unsupported devices fail explicitly until software fallback exists.
 const uvScales=new WeakMap();
 export const textureUvScale=texture=>uvScales.get(texture)??[1,1];
+// Stage and spell ANMs scroll beyond the atlas. Wrap after perspective
+// interpolation, at the logical image edge (eff04 is 413x407 in 416x408 BC7
+// storage). Use hardware filtering inside a tile and blend opposite edges
+// explicitly at a seam so neither clamp texels nor block padding can streak.
+export const tiledTextureGlsl=`
+vec4 sampleTiled(sampler2D atlas, vec2 uv, vec2 uvScale) {
+ vec2 size=round(vec2(textureSize(atlas,0))*uvScale);
+ vec2 p=fract(uv)*size-0.5;
+ if(all(greaterThanEqual(p,vec2(0.0)))&&all(lessThan(p,size-1.0)))
+  return textureLod(atlas,fract(uv)*uvScale,0.0);
+ vec2 f=fract(p);
+ ivec2 a=ivec2(mod(floor(p),size)),b=ivec2(mod(floor(p)+1.0,size));
+ return mix(mix(texelFetch(atlas,a,0),texelFetch(atlas,ivec2(b.x,a.y),0),f.x),
+            mix(texelFetch(atlas,ivec2(a.x,b.y),0),texelFetch(atlas,b,0),f.x),f.y);
+}`;
 export function uploadDdsTexture(gl,dds){
  let internal=gl.RGBA8,extension=null;
  if(dds.compressed){
