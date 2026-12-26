@@ -76,8 +76,30 @@ function input(message){
  return false;
 }
 globalThis.__eaglerDirectInputBridge=createDirectInputBridge({protocol,game,epoch,origin,ready:()=>launched,dispatch:input});
+// The Launcher's mixer attaches on ready, before configure and GameAudio.
+// Keep its linear levels on the output buses so game fades and pause/resume
+// only affect the individual sources connected upstream.
+let outputAudio,launcherLevels;
+const clampGain=value=>Number.isFinite(value)?Math.max(0,Math.min(1,value)):1;
+function applyLevels(audio,{music,effects}){
+ audio.musicOutput.gain.value=music;
+ audio.sfxOutput.gain.value=effects;
+}
+globalThis.Module??={};
+globalThis.Module.eaglerSetAudioLevels=(music,effects)=>{
+ launcherLevels={music:clampGain(music),effects:clampGain(effects)};
+ if(outputAudio)applyLevels(outputAudio,launcherLevels);
+};
 globalThis.th06ncHost={load,openSaveDatabase:async()=>{await openDatabase();return saveDatabase();},
- configureAudio(audio){for(const [name,option]of [['musicOutput','bgmVolume'],['sfxOutput','sfxVolume']]){const gain=audio.context.createGain();gain.gain.value=Math.max(0,Math.min(100,configuration?.options?.[option]??100))/100;gain.connect(audio.context.destination);audio[name]=gain;}},
+ configureAudio(audio){
+  audio.musicOutput=audio.context.createGain();audio.sfxOutput=audio.context.createGain();
+  applyLevels(audio,launcherLevels??{
+   music:clampGain((configuration?.options?.bgmVolume??100)/100),
+   effects:clampGain((configuration?.options?.sfxVolume??100)/100),
+  });
+  audio.musicOutput.connect(audio.context.destination);audio.sfxOutput.connect(audio.context.destination);
+  outputAudio=audio;
+ },
  attach(value){core=value;},sample(){
   const keys=new Set(held),bits=globalThis.__eaglerGamepadInputBridge.sample(0);
   ['KeyZ','KeyX','ShiftLeft','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ControlLeft','Enter','KeyZ','KeyR'].forEach((code,i)=>{if(bits>=0&&(bits&(1<<i)))keys.add(code);});

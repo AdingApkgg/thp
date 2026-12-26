@@ -1,4 +1,5 @@
 import {createStdCamera} from './std-camera.mjs';
+import {spriteLogicalSize} from './sprite-layout.mjs';
 
 // The generic frame contains the outgoing animation. Stage files replace its
 // placeholder sprites. Extra's two frames are already in messageProgressAssetPlan.
@@ -9,7 +10,7 @@ export function stageHudAssets(index,previous=0){
 
 // Stage HUD initialization (3e0da..3eb57). Text and music use distinct
 // scripts for each stage, but always the same two rows of the text atlas.
-export function initializeStageHud(state,{previous=0,stageName,music,localization,publishText}){
+export function initializeStageHud(state,{previous=0,stageName,music,localization,publishText,spellRetry=false}){
  const {stageIndex:index,spellPractice}=state.environment;
  const script=index===1?0x72f:0x75f+(index-2)*2;
  const bindText=(offset,id,key)=>{
@@ -18,10 +19,26 @@ export function initializeStageHud(state,{previous=0,stageName,music,localizatio
   publishText(vm,{text:localization?.[key]??key,colors:[0xe0ffff,0,0x10101,0x40202]});
  };
  if(!spellPractice)bindText(0x960,script,stageName);
- bindText(0xa80,script+1,music.titleKey);
+ // 3e757..3e799 hides the scrolling title on a spell retry only. Music
+ // playback is independent, as are any later message-driven song changes.
+ if(!spellPractice||!spellRetry)bindText(0xa80,script+1,music.titleKey);
  const current=state.rebind(0x480,0x77b+index);
  current.bindSprite(0x77b+index);
  if(spellPractice){
+  // 3e799..3e907 centers a static text sprite on the difficulty label.
+  const label=state.vm(0xba0),{v}=label,difficulty=state.vm(0x28e0);
+  label.bindSprite(0x744);
+  v.setUint16(0x108,0xf0f,true);
+  v.setUint32(0xc4,0x302,true);
+  const key='EXE_SPELL_PRACTICE_TITLE';
+  publishText(label,{text:localization?.[key]??key,colors:[0xffffff,0,0x10101,0x40202]});
+  v.setFloat32(0xe8,1.02,true);
+  v.setFloat32(0xe4,1.02,true);
+  v.setFloat32(0xc8,difficulty.v.getFloat32(0xc8,true)+spriteLogicalSize(difficulty.boundSprite)[1]/2,true);
+  v.setFloat32(0xcc,40+1/3,true);
+  v.setFloat32(0xd0,.49,true);
+  state.spellTitleFrame=0;
+  v.setUint32(0xec,0xffe8c890,true);
   for(let i=0;i<610;i++)if(current.tick())break;
  }
  state.v.setInt16(0x34,-1,true);
@@ -36,7 +53,18 @@ export function initializeStageHud(state,{previous=0,stageName,music,localizatio
 
 export function advanceStageHud(state){
  for(const offset of [0x960,0xa80,0x480,0x5a0])state.vm(offset).tick();
+ if(state.environment.spellPractice){
+  // Smooth 150-frame pulse at 40d43..40dd6. Rendering a paused game
+  // repeatedly must not advance the animation.
+  const frame=state.spellTitleFrame=(state.spellTitleFrame+1)%150;
+  const t=Math.min(frame,150-frame)/75;
+  state.v.setUint8(0xba0+0xef,Math.trunc(255-127*t*t*(3-2*t)));
+ }
  if(state.v.getInt16(0x34,true)>=0&&state.vm(0).tick())state.v.setInt16(0x34,-1,true);
+}
+
+export function drawSpellPracticeTitle(state,draw){
+ if(state.environment.spellPractice)draw(state.vm(0xba0),{snap:true,space:'screen',part:'spell-practice-title',offset:0xba0});
 }
 
 // 5a60 uses cropped text dimensions as world units. The ordinary flat sprite
