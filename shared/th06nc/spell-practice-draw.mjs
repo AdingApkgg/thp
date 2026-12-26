@@ -1,7 +1,7 @@
 import {drawSpellFade,drawSpellList} from './spell-practice-draw-list.mjs';
 import {drawSpellTransition,drawSpellListEdge,spellPulseAlpha,spellDifficultyColor} from './spell-practice-draw-effects.mjs';
 import {drawSpellHighlight} from './spell-practice-highlight.mjs';
-import {spellPracticeViewport,spellPracticeOrderUnlocked} from './spell-practice-table.mjs';
+import {spellPracticeUnlocked,spellPracticeViewport,spellPracticeOrderUnlocked} from './spell-practice-table.mjs';
 const F=Math.fround;
 const ease=(frame,start,duration)=>{
  if(frame<=start)return F(0);if(frame>=start+duration)return F(1);
@@ -35,7 +35,7 @@ export function drawSpellPractice(group,state,draw,{table,records,character,shot
   const sy=F(F(F(F(icon.v.getFloat32(0xe4,true)*F(.5))*F(480))/F(1080))*F(169));
   for(let i=0;i<7;i++){
    const alpha=progress[i],shift=F(F(-27.11111068725586)-F(F(F(1)-alpha)*F(560)));
-   const unlocked=table.some(r=>r.stageIndex===i&&r.id<134&&Boolean(records.get(r.id)?.attempts));
+   const unlocked=table.some(r=>r.stageIndex===i&&spellPracticeUnlocked(records,r));
    const color=i===stage?pulseColor:unlocked?0xc0ffffff:0x60909090;
    for(const offset of [0x16ed0,0x17e90,0x176b0]){tint(offset+i*288,color);fade(offset+i*288,{offsetX:shift,alpha});}
    const matching=(state.completePending||state.completeClock>0)&&i===state.completeStage&&profile===state.completeProfile;
@@ -76,7 +76,7 @@ export function drawSpellPractice(group,state,draw,{table,records,character,shot
  const scratch=vm(0x16050);scratch.v.setFloat32(0xe8,1,true);scratch.v.setFloat32(0xe4,1,true);
  for(let i=0;i<count;i++){
   const difficulty=stage===6?4:i,row=table.find(r=>r.stageIndex===stage&&r.order===state.spellOrder&&r.difficulty===difficulty)??null;
-  const selected=highlighted&&i===state.spellDifficulty,attempted=row&&row.id<134&&Boolean(records.get(row.id)?.attempts);
+  const selected=highlighted&&i===state.spellDifficulty,attempted=spellPracticeUnlocked(records,row);
   const color=selected?pulseColor:attempted?0xc0ffffff:0x60909090,baseY=F(F(F(i)*F(76.66666412353516))+F(117.77777862548828));
   scratch.bindSprite(0x792+difficulty);place(scratch,F(253.55555725097656),F(baseY+F(3.1111111640930176)),{color});draw(scratch,{snap:true});
   if(row){tint(0x18f70+i*288,color);direct(0x18f70+i*288);}

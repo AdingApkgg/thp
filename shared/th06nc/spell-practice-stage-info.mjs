@@ -1,3 +1,4 @@
+import {spellPracticeUnlocked} from './spell-practice-table.mjs';
 import {createSpellInfoPublisher,publishSpellInfoHeading,spellBossKeys as bossKeys} from './spell-practice-info-text.mjs';
 export {spellInfoTextAsset} from './spell-practice-info-text.mjs';
 const F=Math.fround;
@@ -16,7 +17,7 @@ export function refreshSpellPracticeStageInfo(group,state,{table,records,charact
  }
  state.completeFlags??=Array(7).fill(false);
  for(let stage=0;stage<7;stage++){
-  const rows=table.filter(r=>r.stageIndex===stage),attempted=r=>r.id<134&&Boolean(records.get(r.id)?.attempts),unlocked=rows.some(attempted),mainUnlocked=rows.some(r=>!r.midboss&&attempted(r));
+  const rows=table.filter(r=>r.stageIndex===stage),attempted=r=>spellPracticeUnlocked(records,r),unlocked=rows.some(attempted),mainUnlocked=rows.some(r=>!r.midboss&&attempted(r));
   const baseY=F(F(F(stage)*F(45))+F(120.77777862548828)),y=F(baseY+F(3.8888888359069824)),subtitleY=F(baseY+F(27));
   key='EXE_SPELL_PRACTICE_STAGE_ITEM_'+(stage===6?'EX':'FMT');publish(0x16ed0+stage*288,0x73c+stage,format(localize(key),stage+1),{key,x:92.44444274902344,y});
   key=unlocked?'ST_STAGE'+(stage+1)+'_STAGE_NAME':'EXE_UNKNOWN_SPELLCARD_NAME';publish(0x17e90+stage*288,0x74a+stage,localize(key),{key,x:106.22222137451172,y:subtitleY,scale:.8,color:0xe0ffff});

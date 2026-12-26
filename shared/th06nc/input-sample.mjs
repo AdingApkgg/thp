@@ -6,7 +6,8 @@ export const keyboardBindings=[
  ['Numpad6',0x4d,0x80],['Numpad8',0x48,0x10],['Numpad4',0x4b,0x40],['Numpad2',0x50,0x20],['Numpad9',0x49,0x90],['Numpad7',0x47,0x50],['Numpad3',0x51,0xa0],['Numpad1',0x4f,0x60],
  ['KeyD',0x20,0x80],['KeyA',0x1e,0x40],['KeyW',0x11,0x10],['ShiftLeft',0x2a,4],['Space',0x39,4],['KeyL',0x26,4],['KeyS',0x1f,0x1020],['KeyQ',0x10,0x800],['Escape',1,0x600],['KeyK',0x25,0x202],['KeyX',0x2d,0x202],['Enter',0x1c,0x100],['ControlLeft',0x1d,8],['KeyJ',0x24,0x8101],['Semicolon',0x27,8],['KeyZ',0x2c,0x8101],
 ];
-export function keyboardInputMask(held){let mask=0;for(const [code,,bits]of keyboardBindings)if(held.has(code))mask|=bits;return mask;}
+// Browser alias for the native left Ctrl action (dialogue / replay skip).
+export function keyboardInputMask(held){let mask=held.has('ControlRight')?8:0;for(const [code,,bits]of keyboardBindings)if(held.has(code))mask|=bits;return mask;}
 
 // Native127d0, including raw controller secret mask, shared shot/focus hold,
 // fixed menu buttons, configured actions and float32 analog direction cones.

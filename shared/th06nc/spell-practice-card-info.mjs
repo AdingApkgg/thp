@@ -1,5 +1,5 @@
 import {createSpellInfoPublisher,publishSpellInfoHeading,spellBossKeys} from './spell-practice-info-text.mjs';
-import {spellPracticeViewport} from './spell-practice-table.mjs';
+import {spellPracticeUnlocked,spellPracticeViewport} from './spell-practice-table.mjs';
 
 const F=Math.fround,metric=value=>F(F(F(value)*F(480))/F(1080));
 const width=vm=>metric(vm.v.getInt32(0x114,true)),height=vm=>metric(vm.v.getInt32(0x118,true));
@@ -18,7 +18,7 @@ export function refreshSpellPracticeCardInfo(group,state,{table,records,characte
  const viewport=spellPracticeViewport(table,state.spellStage,state.spellOrder,state.spellScroll);
  const userKey='EXE_SPELL_PRACTICE_USER',user=publish(0x16db0,0x73b,localize(userKey),{key:userKey,scale:.7});
  const userX=F(F(F(F(F(F(user.v.getInt32(0x114,true))*F(.7))*F(480))/F(1080))+F(74.55555725097656))+F(5.333333492279053));
- const attempted=row=>row.id<134&&Boolean(records.get(row.id)?.attempts);
+ const attempted=row=>spellPracticeUnlocked(records,row);
  const bossName=(stage,midboss)=>{
   const unlocked=table.some(r=>r.stageIndex===stage&&Boolean(r.midboss)===Boolean(midboss)&&attempted(r));
   const key=!unlocked?'EXE_UNKNOWN_SPELLCARD_NAME':stage===5&&midboss?'EXE_BOSS_NAME_SAKUYA':stage===6&&midboss?'EXE_BOSS_NAME_PATCHOULI':spellBossKeys[stage];

@@ -1,4 +1,4 @@
-import {spellPracticeViewport,spellPracticeOrderUnlocked,spellPracticeStageComplete} from './spell-practice-table.mjs';
+import {spellPracticeUnlocked,spellPracticeViewport,spellPracticeOrderUnlocked,spellPracticeStageComplete} from './spell-practice-table.mjs';
 import {queueSound} from './sound-queue.mjs';
 
 export const spellMenuFields=Object.freeze({stageTransition:0x168ec,orderTransition:0x168f4,difficultyTransition:0x168fc,profileTransition:0x16900,noticeClock:0x16914,completeClock:0x16924});
@@ -17,7 +17,7 @@ export function updateSpellPracticeMenu(initial,keys,{table,records,environment,
  const edge=bit=>Boolean(keys.held&bit)&&((keys.held&bit)!==(keys.previous&bit));
  const move=bit=>Boolean(keys.held&bit)&&(edge(bit)||Boolean(keys.repeat));
  const select=(difficulty=state.spellStage===6?4:state.spellDifficulty)=>table.find(r=>r.stageIndex===state.spellStage&&r.order===state.spellOrder&&(difficulty<0||r.difficulty===difficulty))??null;
- const attempted=row=>row&&row.id<134&&Boolean(records.get(row.id)?.attempts);
+ const attempted=row=>spellPracticeUnlocked(records,row);
  for(const name of Object.keys(spellMenuFields))if(state[name]>0)state[name]=(state[name]-1)|0;
  if(state.state===31){
   if(fade?.mode===2){environment.practice=false;environment.lifeProtection=false;environment.replayPlayback=false;environment.gameState=2;

@@ -48,7 +48,10 @@ export class TitleScene {
    this.fade.requestIn(0,200);
    return;
   }
-  for(const i of [0,1,2,50,3,4,5,6,7,8])this.group.slots.get(0x9640+i*288).interrupt(2);for(const vm of this.backdrop.vms.slice(0,2))vm.interrupt(1);this.backdrop.request(1);
+  // Returning from a separate owner creates fresh logo VMs. Prime them
+  // through the same fast entry as returning from the selection screen.
+  const warm=warmTitleMain(this.group,{...this.state,backgroundEnabled:true},this.backdrop);
+  this.state=finishWarmTitleMain(this.group,warm,{backdrop:this.backdrop,fade:this.fade});
  }
  tick(mask){
   if(this.handoff)return this.handoff;

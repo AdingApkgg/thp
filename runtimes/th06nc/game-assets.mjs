@@ -6,7 +6,7 @@ import {readMessagePack} from '../../shared/th06nc/messagepack.mjs';
 import {readFontAtlas} from '../../shared/th06nc/font-atlas.mjs';
 import {fontKey} from '../../shared/th06nc/font-publish.mjs';
 export class GameAssets {
- constructor(gl,painter){this.gl=gl;this.painter=painter;this.bytes=new Map();this.animations=new Map();this.textures=new Map();this.textureRequests=new Map();this.loadQueue=[];this.activeLoads=0;}
+ constructor(gl,painter){this.gl=gl;this.painter=painter;this.bytes=new Map();this.animations=new Map();this.textures=new Map();this.textureNames=new WeakMap();this.textureRequests=new Map();this.loadQueue=[];this.activeLoads=0;}
  async load(path){
   if(!this.bytes.has(path)){const task=new Promise((resolve,reject)=>{this.loadQueue.push({path,resolve,reject});this.pumpLoads();});this.bytes.set(path,task);task.catch(()=>{if(this.bytes.get(path)===task)this.bytes.delete(path);});}
   return this.bytes.get(path);
@@ -43,7 +43,13 @@ export class GameAssets {
  }
  async animation(ref){const key=ref.archive+'/'+ref.file;if(!this.animations.has(key)){const resource=readAnm(await this.load('./artifacts/scripts/'+key));if(resource.textureName!=='@')await this.texture(resource.textureName.split('/').at(-1).replace(/\.png$/,''));this.animations.set(key,resource);}return this.animations.get(key);}
  bind(bank,ref){const resource=this.animations.get(ref.archive+'/'+ref.file);if(!resource)throw Error('TH06nc: resource not prepared: '+ref.file);bank.load(resource,ref.base,{slot:ref.slot});return resource;}
- vmTexture(vm){const resource=vm.boundResource??vm.resource;if(!resource?.textureName)return null;return resource.textureName==='@'?this.painter.texture(resource):this.textures.get(resource.textureName.split('/').at(-1).replace(/\.png$/,''));}
+ vmTexture(vm){
+  const resource=vm.boundResource??vm.resource;if(!resource?.textureName)return null;
+  if(resource.textureName==='@')return this.painter.texture(resource);
+  let name=this.textureNames.get(resource);
+  if(name===undefined){name=resource.textureName.split('/').at(-1).replace(/\.png$/,'');this.textureNames.set(resource,name);}
+  return this.textures.get(name);
+ }
  async prepareEndingFonts(){
   for(const color of [0x5d9633,0x6346cd,0x646464,0xcd6946]){const key=fontKey(15,[color,0xc0d0d0,0x10101,0x40202],'zh-CN');if(this.painter.atlases.has(key))continue;const metadata=JSON.parse(new TextDecoder().decode(await this.load(`./artifacts/fonts/${key}.json`))),advance=new TextDecoder().decode(await this.load(`./artifacts/fonts/advance_${key}.txt`));this.painter.register(key,readFontAtlas(metadata,advance),readDds(await this.load(`./artifacts/fonts/${key}.dds`)));}
  }

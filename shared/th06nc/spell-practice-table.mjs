@@ -19,16 +19,32 @@ export function readSpellPracticeTable(input){
 // Native 466d0: an ID lookup, not an index into the table.
 export function findSpellPractice(table,id){return table.find(row=>row.id===(id&255))??null;}
 
-// Native 46850: any attempted difficulty unlocks this stage/card row.
-export function spellPracticeOrderUnlocked(table,records,stageIndex,order){
- return table.some(row=>row.stageIndex===(stageIndex|0)&&row.order===(order|0)&&row.id<134&&Boolean(records.get(row.id)?.attempts));
+// Unlocking is shared, while attempts and captures in practice are per shot.
+// Older browser saves can have practice history but no saved encounter when
+// a run was interrupted. Use only matching card history and never fabricate
+// an ordinary attempt, a capture, or a new score for the selected profile.
+export function spellPracticeUnlocked(records,row){
+ if(!row||row.id>=134)return false;
+ const record=records.get(row.id);
+ if(record?.attempts)return true;
+ if(!record?.bytes||!row.name||row.difficulty<0||row.difficulty>=5)return false;
+ const base=row.difficulty*4;
+ for(let i=base;i<base+4;i++){
+  if(record.practiceAttempts?.[i]||record.practiceCaptures?.[i])return record.key===row.name;
+ }
+ return false;
 }
 
-// Native 46740: every catalog entry must have an ordinary attempt and a
+// Native 46850: any attempted difficulty unlocks this stage/card row.
+export function spellPracticeOrderUnlocked(table,records,stageIndex,order){
+ return table.some(row=>row.stageIndex===(stageIndex|0)&&row.order===(order|0)&&spellPracticeUnlocked(records,row));
+}
+
+// Native 46740: every catalog entry must be unlocked and have a
 // practice capture for the currently configured character/shot.
 export function spellPracticeStageComplete(table,records,stageIndex,character,shot){
  const rows=table.filter(row=>row.stageIndex===(stageIndex|0)),profile=(character&255)*2+(shot&255);
- return rows.length>0&&rows.every(row=>row.id<134&&Boolean(records.get(row.id)?.attempts)&&row.difficulty<5&&profile<4&&Boolean(records.get(row.id)?.practiceCaptures[row.difficulty*4+profile]));
+ return rows.length>0&&rows.every(row=>spellPracticeUnlocked(records,row)&&row.difficulty<5&&profile<4&&Boolean(records.get(row.id)?.practiceCaptures[row.difficulty*4+profile]));
 }
 
 // Native 46900: count grouped card rows and keep the selection in an eight-row

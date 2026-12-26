@@ -2,6 +2,7 @@ import {GameAchievements} from './game-achievements.mjs';
 import {readConfigName,writeConfigName} from '../../shared/th06nc/config-name.mjs';
 import {createGameConfig,defaultEnvironmentConfig,acceptGameConfig,validGameConfig,validEnvironmentConfig} from '../../shared/th06nc/config-file.mjs';
 import {decodeReplayFile} from '../../shared/th06nc/replay-file.mjs';
+import {encodeScoreFile,scoreChunkTag} from '../../shared/th06nc/score-file.mjs';
 import {ScoreSave} from '../../shared/th06nc/score-save.mjs';
 import {ScoreStats} from '../../shared/th06nc/score-stats.mjs';
 import {encodeCanonicalScore} from '../../shared/th06nc/score-canonical.mjs';
@@ -71,6 +72,33 @@ export class GameSave {
   });
  }
  complete(transaction){return new Promise((resolve,reject)=>{transaction.oncomplete=resolve;transaction.onabort=()=>reject(transaction.error??Error('TH06nc save: transaction aborted'));transaction.onerror=()=>reject(transaction.error??Error('TH06nc save: transaction failed'));});}
+ // Keep real encounters across a quit, retry, failed ending or page reload.
+ // Replace just the affected CATK/CLRD chunk. A full results write here would
+ // also advance gameplay RNG and publish unplayed slots from the current run.
+ checkpointSpell(id){
+  this.checkpointChunk(this.stats.spellRecords.get(id).bytes,16);
+ }
+ checkpointClear(character,shot){
+  const start=(character*2+shot)*24;
+  this.checkpointChunk(this.stats.cleared.subarray(start,start+24),22);
+ }
+ checkpointChunk(source,indexOffset){
+  const record=source.slice(),tag=scoreChunkTag(record),file=this.score.file;
+  const index=file.records.findLastIndex(r=>scoreChunkTag(r)===tag&&r[8]===21&&r[indexOffset]===record[indexOffset]&&(indexOffset!==16||r[17]===record[17]));
+  // New runs read this file synchronously, including when IDB is still busy.
+  if(index<0)file.records.push(record);else file.records[index]=record;
+  const bytes=encodeScoreFile(file);
+  // Read/write transactions on the same store run in creation order. Keep
+  // the normal results writer last and leave its high-score tables intact.
+  this.progressWrite=this.persistProgress(bytes).catch(reason=>{this.lastSaveError=String(reason?.message??reason);});
+ }
+ async persistProgress(bytes){
+  const transaction=this.db.transaction('config','readwrite'),store=transaction.objectStore('config');
+  store.put(bytes.buffer,'scoreFile');
+  if(this.scoreInvalidBytes)store.put(this.scoreInvalidBytes.buffer.slice(0),'scoreFileInvalidBackup');
+  await this.complete(transaction);
+  this.scoreBytes=bytes;this.scoreInvalidBytes=null;this.invalid=this.invalid.filter(x=>x.path!=='score.dat');this.lastSaveError=null;
+ }
  async writeScores(name=this.lastName,rng=this.saveRng){
   if(!this.db)throw Error('TH06nc save: database not open');const bytes=encodeCanonicalScore({rng,tables:this.score.tables,stats:this.stats}),restored=new ScoreSave(bytes),transaction=this.db.transaction('config','readwrite'),store=transaction.objectStore('config');store.put(bytes.buffer,'scoreFile');store.put(name,'lastName');if(this.scoreInvalidBytes)store.put(this.scoreInvalidBytes.buffer.slice(0),'scoreFileInvalidBackup');
   try{await this.complete(transaction);this.scoreBytes=bytes;this.score=restored;this.lastName=name;this.scoreInvalidBytes=null;this.invalid=this.invalid.filter(x=>x.path!=='score.dat');this.lastSaveError=null;return {bytes:bytes.length,records:restored.records().length};}catch(reason){this.lastSaveError=String(reason?.message??reason);throw reason;}

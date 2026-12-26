@@ -35,7 +35,13 @@ export function tickOrdinaryEnemy(entry,{environment={},bodyCollision=null,damag
   if(v.getUint8(0xbd)&1){
    if(!damageQuery)throw Error('TH06nc: enemy damage service missing');const query=damageQuery(entry);critical=Boolean(query.critical);let damage=Math.min(query.damage|0,70);
    environment.score=(BigInt(environment.score??0)+BigInt(Math.trunc(damage/5)*10))&0xffffffffffffffffn;
-   if(environment.damageMode??Boolean(environment.spellCounter)){if(!critical)damage=damage>7?Math.trunc(damage/7):damage===0?0:1;else if(environment.criticalDamageEnabled)damage=damage>3?Math.trunc(damage/3):damage===0?0:1;else damage=0;}
+   // The two fields at badf60/64 are shared with the player bomb owner.
+   // A bomb already in flight when a spell starts has no spell damage flag.
+   if(environment.spellCounter){
+    if(!critical)damage=damage>7?Math.trunc(damage/7):damage===0?0:1;
+    else if(environment.spellBombFlag)damage=damage>3?Math.trunc(damage/3):damage===0?0:1;
+    else damage=0;
+   }
    if(v.getUint8(0xbd)&16)v.setInt32(0x234,(v.getInt32(0x234,true)-damage)|0,true);
    const target=environment.aimTarget??[0,-1000,0];if(v.getFloat32(0xb4,true)>F(target[1]))environment.aimTarget=Array.from({length:3},(_,i)=>v.getFloat32(0xb0+i*4,true));
   }

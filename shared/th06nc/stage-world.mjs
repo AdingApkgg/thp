@@ -1,3 +1,4 @@
+import {advanceStageClear} from './stage-clear.mjs';
 import {cancelTimeoutProjectiles,cancelBossProjectiles} from './projectile-cancel.mjs';
 import {clearProjectiles,clearProjectilesWithScore} from './projectile-clear.mjs';
 import {EnemyWorld} from './enemy-world.mjs';
@@ -68,7 +69,10 @@ export class StageWorld {
   if(this.player)this.environment.playerPosition=this.player.position;
   const enemies=this.enemies.tick();if(this.player?.bytes&&this.environment.aimTarget)this.environment.aimTarget.forEach((x,i)=>this.player.v.setFloat32(0x7740+i*4,x,true));
   const effects=this.effects.tick(),frozen=Boolean(this.environment.timeStop),items=frozen?null:this.items?.tick(this.itemServices)??0,bullets=frozen?null:this.bullets?.tick(this.bulletOptions)??0,lasers=frozen?null:this.lasers.tick({collision:this.laserCollision});
-  if(!this.environment.timeStop)this.advanceHud?.();
+  if(!this.environment.timeStop){
+   this.advanceHud?.();
+   if(this.message&&!this.environment.messageTaskSuspended)advanceStageClear(this.message);
+  }
   const message=this.message&&!this.environment.messageTaskSuspended&&!this.environment.timeStop?this.message.tick(input,{previousInput,...this.messageServices}):null;this.screenShake.tick();return {background,enemies,effects,items,bullets,lasers,message};
  }
  drawBackground(pass,services={}){return this.background?drawStdPass(this.background,pass,{hideBase:Boolean(this.message&&this.message.v.getInt16(0x34,true)>=0&&(this.message.v.getUint32(0xc4,true)&0x4000)),...services}):0;}

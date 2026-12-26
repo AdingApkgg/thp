@@ -1,3 +1,4 @@
+import {drawStageClear} from './stage-clear.mjs';
 import {createStdCamera} from './std-camera.mjs';
 import {spriteLogicalSize} from './sprite-layout.mjs';
 
@@ -109,11 +110,5 @@ export function drawStageHud(state,draw,{worldOffset,ascii}){
  }
  drawLocal(state,0xa80,'music-title',draw,worldOffset);
  if(state.v.getInt16(0x34,true)>=0)drawLocal(state,0,'stage-loading',draw,worldOffset);
- if(state.v.getInt32(0x958,true)){
-  const e=state.environment;
-  ascii({text:index<6?'Stage Clear':'All Clear!',position:[278,128,0],color:0xffffff40});
-  for(const [i,[name,value]] of [['Power',e.playerPower],['Graze',e.stageGraze],['Point',e.pointStageCount],['Score',e.score]].entries()){
-   ascii({text:name.padEnd(8)+String(value??0).padStart(14),position:[278,160+20*i,0],color:0xffffffff});
-  }
- }
+ drawStageClear(state,ascii);
 }

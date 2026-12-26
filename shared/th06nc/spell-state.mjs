@@ -24,6 +24,7 @@ export function beginSpell(entry,args,{environment={},spellState,localization=nu
   if(!environment.spellPractice){record.bonus=environment.spellBonus;if(record.attempts<9999)record.attempts++;}
   else{const index=(environment.shot&255)+(environment.character&255)*2+(environment.difficulty|0)*4;if(index<0||index>=20)throw Error('TH06nc: invalid spell practice attempt index');if(record.practiceAttempts[index]<999999999)record.practiceAttempts[index]++;}
   spellState.records.set(id,record);
+  if(!environment.spellPractice)spellState.onRecordChanged?.(id);
  }
 }
 export function endSpell({environment={},spellState,bossState=null,cancelBullets=null}={}){
@@ -50,6 +51,7 @@ export function endSpell({environment={},spellState,bossState=null,cancelBullets
       for(let i=4;i>0;i--)record.history[i]=record.history[i-1];record.history[0]=((environment.character&255)*2+(environment.shot&255))&255;
      }
      spellState.records.set(id,record);
+     if(!environment.spellPractice)spellState.onRecordChanged?.(id);
     }
     spellState.captures=(spellState.captures+1)|0;
     if(!environment.spellPractice&&id>=121&&id<=133){spellState.extraCaptures=(spellState.extraCaptures+1)|0;if(id===130)spellState.extraCaptures=10;}
